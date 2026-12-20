@@ -21,11 +21,12 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Generate platform folders
         run: |
-          cp lib/main.dart /tmp/main.dart
-          flutter create --org com.arcoq --project-name arco_q --platforms=android .
-          cp /tmp/main.dart lib/main.dart
+          cp -r lib /tmp/lib_backup
+          flutter create --org com.arcoq --project-name arco_q --platforms=android,ios,windows,macos,web .
+          rm -rf lib && cp -r /tmp/lib_backup lib
           sed -i 's/android:label="arco_q"/android:label="ARCO.Q"/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
+      - run: dart run flutter_launcher_icons
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
@@ -41,10 +42,12 @@ jobs:
       - name: Generate platform folders
         shell: bash
         run: |
-          cp lib/main.dart /tmp/main.dart
-          flutter create --org com.arcoq --project-name arco_q --platforms=windows .
-          cp /tmp/main.dart lib/main.dart
+          cp -r lib /tmp/lib_backup
+          flutter create --org com.arcoq --project-name arco_q --platforms=android,ios,windows,macos,web .
+          rm -rf lib && cp -r /tmp/lib_backup lib
+          sed -i 's/L"arco_q"/L"ARCO.Q"/' windows/runner/main.cpp
       - run: flutter pub get
+      - run: dart run flutter_launcher_icons
       - run: flutter build windows --release
       - uses: actions/upload-artifact@v4
         with:
@@ -59,10 +62,11 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Generate platform folders
         run: |
-          cp lib/main.dart /tmp/main.dart
-          flutter create --org com.arcoq --project-name arco_q --platforms=ios,macos .
-          cp /tmp/main.dart lib/main.dart
+          cp -r lib /tmp/lib_backup
+          flutter create --org com.arcoq --project-name arco_q --platforms=android,ios,windows,macos,web .
+          rm -rf lib && cp -r /tmp/lib_backup lib
       - run: flutter pub get
+      - run: dart run flutter_launcher_icons
       - run: flutter build macos --release
       - run: ditto -c -k --keepParent build/macos/Build/Products/Release/arco_q.app ARCO_Q-macos.zip
       - uses: actions/upload-artifact@v4
@@ -78,10 +82,12 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Generate platform folders
         run: |
-          cp lib/main.dart /tmp/main.dart
-          flutter create --org com.arcoq --project-name arco_q --platforms=web .
-          cp /tmp/main.dart lib/main.dart
+          cp -r lib /tmp/lib_backup
+          flutter create --org com.arcoq --project-name arco_q --platforms=android,ios,windows,macos,web .
+          rm -rf lib && cp -r /tmp/lib_backup lib
+          sed -i 's/arco_q/ARCO.Q/g' web/index.html web/manifest.json
       - run: flutter pub get
+      - run: dart run flutter_launcher_icons
       - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
       - uses: actions/upload-pages-artifact@v3
         with: { path: build/web }
