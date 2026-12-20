@@ -139,21 +139,34 @@ class FootingSectionPainter extends CustomPainter {
 class SectionPainter extends CustomPainter {
   final String kind;
   final double w, h;
-  SectionPainter(this.kind, this.w, this.h);
+  final int nTop, diaTop, nBot, diaBot;
+  SectionPainter(this.kind, this.w, this.h, {this.nTop = 0, this.diaTop = 0, this.nBot = 0, this.diaBot = 0});
+
+  void _row(Canvas cv, double x1, double x2, double y, int n, double rad, Paint p) {
+    if (n <= 0) return;
+    if (n == 1) {
+      cv.drawCircle(Offset((x1 + x2) / 2, y), rad, p);
+      return;
+    }
+    for (var i = 0; i < n; i++) {
+      cv.drawCircle(Offset(x1 + (x2 - x1) * i / (n - 1), y), rad, p);
+    }
+  }
 
   @override
   void paint(Canvas cv, Size size) {
     double pw, ph;
+    var sc = 1.0;
     if (kind == 'slab') {
       pw = 130;
       ph = h * 0.5;
     } else {
-      final s = math.min(95 / w, 95 / h);
-      pw = w * s;
-      ph = h * s;
+      sc = math.min(95 / w, 95 / h);
+      pw = w * sc;
+      ph = h * sc;
     }
     final r = Rect.fromCenter(center: Offset(size.width / 2 - 8, size.height / 2 - 8), width: pw, height: ph);
-    cv.drawRect(r, Paint()..color = _petrol.withOpacity(0.12));
+    cv.drawRect(r, Paint()..color = _petrol.withOpacity(0.08));
     cv.drawRect(
       r,
       Paint()
@@ -161,13 +174,43 @@ class SectionPainter extends CustomPainter {
         ..color = _petrol
         ..strokeWidth = 1.6,
     );
+    if (kind != 'slab' && nTop > 0) {
+      final cov = 40 * sc;
+      final st = r.deflate(cov);
+      cv.drawRect(
+        st,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = _teal
+          ..strokeWidth = 1.2,
+      );
+      final bar = Paint()..color = _petrol;
+      if (kind == 'beam') {
+        final rt = math.max(2.4, diaTop * sc / 2);
+        final rb = math.max(2.4, diaBot * sc / 2);
+        _row(cv, st.left + rt, st.right - rt, st.top + rt, nTop, rt, bar);
+        _row(cv, st.left + rb, st.right - rb, st.bottom - rb, nBot, rb, bar);
+      } else {
+        final rad = math.max(2.4, diaTop * sc / 2);
+        final k = (nTop - 4) ~/ 4;
+        final x1 = st.left + rad, x2 = st.right - rad, y1 = st.top + rad, y2 = st.bottom - rad;
+        _row(cv, x1, x2, y1, k + 2, rad, bar);
+        _row(cv, x1, x2, y2, k + 2, rad, bar);
+        for (var i = 1; i <= k; i++) {
+          final y = y1 + (y2 - y1) * i / (k + 1);
+          cv.drawCircle(Offset(x1, y), rad, bar);
+          cv.drawCircle(Offset(x2, y), rad, bar);
+        }
+      }
+    }
     final wLabel = kind == 'slab' ? 'شريط 1000' : w.toStringAsFixed(0);
     _txt(cv, wLabel, Offset(r.center.dx, r.bottom + 14), size: 11, bold: true);
     _txt(cv, h.toStringAsFixed(0), Offset(r.right + 20, r.center.dy), size: 11, bold: true);
   }
 
   @override
-  bool shouldRepaint(covariant SectionPainter old) => old.kind != kind || old.w != w || old.h != h;
+  bool shouldRepaint(covariant SectionPainter old) =>
+      old.kind != kind || old.w != w || old.h != h || old.nTop != nTop || old.nBot != nBot;
 }
 
 class DrawingsSection extends StatelessWidget {
@@ -212,7 +255,7 @@ class DrawingsSection extends StatelessWidget {
         ),
         const Padding(
           padding: EdgeInsets.only(bottom: 10),
-          child: Text('رسومات توضيحية مرسومة من الأرقام المحسوبة، وليست مخططات تنفيذية ولا تتضمن تفاصيل التسليح.', style: TextStyle(fontSize: 11.5, color: _muted, height: 1.5)),
+          child: Text('رسومات توضيحية مرسومة من الأرقام المحسوبة، وليست مخططات تنفيذية. قضبان الجسور والأعمدة مرسومة بعددها وقطرها المحسوب دون تفاصيل الوصل والتثبيت.', style: TextStyle(fontSize: 11.5, color: _muted, height: 1.5)),
         ),
         _card('مسقط الأعمدة (الأبعاد بالمتر)', [
           SizedBox(width: w, height: PlanPainter.heightFor(d, w), child: CustomPaint(painter: PlanPainter(d, false))),
@@ -243,8 +286,8 @@ class DrawingsSection extends StatelessWidget {
         ],
         _card('مقاطع العناصر (الأبعاد بالمليمتر)', [
           Wrap(alignment: WrapAlignment.center, spacing: 12, runSpacing: 10, children: [
-            _member('جسر', 'beam', d.beamB, d.beamH),
-            if (d.colSide['داخلي'] != null) _member('عمود داخلي', 'col', d.colSide['داخلي']!, d.colSide['داخلي']!),
+            _member('جسر', 'beam', d.beamB, d.beamH, nTop: d.beamTopN, diaTop: d.beamTopDia, nBot: d.beamBotN, diaBot: d.beamBotDia),
+            if (d.colSide['داخلي'] != null) _member('عمود داخلي', 'col', d.colSide['داخلي']!, d.colSide['داخلي']!, nTop: d.colN, diaTop: d.colDia),
             _member('بلاطة', 'slab', 1000, d.slabH),
           ]),
         ]),
@@ -252,9 +295,9 @@ class DrawingsSection extends StatelessWidget {
     });
   }
 
-  Widget _member(String label, String kind, double w, double h) {
+  Widget _member(String label, String kind, double w, double h, {int nTop = 0, int diaTop = 0, int nBot = 0, int diaBot = 0}) {
     return Column(children: [
-      SizedBox(width: 170, height: 150, child: CustomPaint(painter: SectionPainter(kind, w, h))),
+      SizedBox(width: 170, height: 150, child: CustomPaint(painter: SectionPainter(kind, w, h, nTop: nTop, diaTop: diaTop, nBot: nBot, diaBot: diaBot))),
       Text(label, style: const TextStyle(fontWeight: FontWeight.bold, color: _petrol, fontSize: 13)),
     ]);
   }

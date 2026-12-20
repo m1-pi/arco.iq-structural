@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'drawings.dart';
+import 'dxf.dart';
 import 'engine.dart';
 
 void main() => runApp(const ArcoQApp());
@@ -259,8 +262,32 @@ class _NewProjectPageState extends State<NewProjectPage> {
   String _label(PlatformFile f) => '${f.name} (${(f.size / 1024).round()} KB)';
 
   Future<void> _pickPlans() async {
-    final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'dwg', 'dxf'], allowMultiple: true);
-    if (r != null) setState(() => plans = r.files.map(_label).toList());
+    final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'dwg', 'dxf'], allowMultiple: true, withData: true);
+    if (r == null) return;
+    setState(() => plans = r.files.map(_label).toList());
+    String? note;
+    for (final f in r.files) {
+      final ext = (f.extension ?? '').toLowerCase();
+      if (ext == 'dxf' && f.bytes != null) {
+        final info = readDxf(utf8.decode(f.bytes!, allowMalformed: true));
+        if (info != null) {
+          setState(() {
+            lengthC.text = info.longM.toStringAsFixed(1);
+            widthC.text = info.shortM.toStringAsFixed(1);
+            baysX.text = math.max(1, (info.longM / 5).round()).toString();
+            baysY.text = math.max(1, (info.shortM / 5).round()).toString();
+          });
+          note = 'قُرئ مخطط DXF: الأبعاد التقريبية ${info.longM.toStringAsFixed(1)} × ${info.shortM.toStringAsFixed(1)} م (الوحدة: ${info.unit}). عدد الفتحات اقتراح بحر 5 م؛ راجع كل الأرقام قبل المتابعة.';
+          break;
+        }
+        note ??= 'لم أستطع استخراج أبعاد من ملف DXF هذا. أدخل الأبعاد يدوياً.';
+      } else if (ext == 'dwg') {
+        note ??= 'ملف DWG لا يُقرأ تلقائياً. من AutoCAD احفظ نسخة DXF (Save As ثم DXF) وارفعها لتُقرأ الأبعاد.';
+      } else if (ext == 'pdf') {
+        note ??= 'ملف PDF حُفظ مع المشروع ولا تُقرأ أبعاده تلقائياً. أدخل الأبعاد يدوياً.';
+      }
+    }
+    if (note != null && mounted) _msg(note);
   }
 
   Future<void> _pickSoil() async {
@@ -268,7 +295,7 @@ class _NewProjectPageState extends State<NewProjectPage> {
     if (r != null) setState(() => soilFiles = r.files.map(_label).toList());
   }
 
-  void _msg(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  void _msg(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t), duration: const Duration(seconds: 8)));
 
   Future<void> _submit() async {
     final n = name.text.trim();
@@ -324,10 +351,10 @@ class _NewProjectPageState extends State<NewProjectPage> {
                 style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16), foregroundColor: petrol, side: const BorderSide(color: Color(0xFFB9C9C5))),
                 onPressed: _pickPlans,
                 icon: Icon(plans.isEmpty ? Icons.upload_file : Icons.check_circle_outline),
-                label: Text(plans.isEmpty ? 'رفع المخطط (DWG / DXF / PDF)' : 'تم اختيار ${plans.length} ملف'),
+                label: Text(plans.isEmpty ? 'رفع المخطط (DXF / DWG / PDF)' : 'تم اختيار ${plans.length} ملف'),
               ),
               for (final f in plans) Padding(padding: const EdgeInsets.only(top: 4), child: Text('• $f', style: const TextStyle(color: muted, fontSize: 12))),
-              _note('يُحفظ اسم المخطط مع المشروع. قراءة الأبعاد تلقائياً من DWG وPDF غير مفعّلة بعد، لذلك أدخل الأبعاد العامة أدناه من المخطط.'),
+              _note('ملفات DXF تُقرأ أبعادها تلقائياً. DWG وPDF تُحفظ مع المشروع فقط، لذلك أدخل أبعادها أدناه أو احفظ DWG بصيغة DXF من AutoCAD.'),
               const SizedBox(height: 18),
               _h('2) بيانات المبنى'),
               TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المشروع', hintText: 'مثال: منزل سكني')),
@@ -414,6 +441,35 @@ class ResultsPage extends StatelessWidget {
   final ProjectInput project;
   const ResultsPage({super.key, required this.project});
 
+  void _exportDxf(BuildContext context, DrawData d) {
+    final text = buildDxf(d, project.name);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تصدير مسقط DXF'),
+          content: const Text(
+              'اضغط «نسخ»، ثم افتح Notepad والصق المحتوى واحفظه باسم plan.dxf (اختر All files). يفتح الملف في AutoCAD وبرامج الرسم الأخرى. المسقط يتضمن المحاور والجسور والأعمدة والقواعد وجدول مقاطعها بالإنجليزية.',
+              style: TextStyle(height: 1.6)),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: text));
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم النسخ (${(text.length / 1024).round()} KB). الصقه في Notepad.')));
+                }
+              },
+              child: const Text('نسخ'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = design(project);
@@ -453,6 +509,16 @@ class ResultsPage extends StatelessWidget {
                       ),
                     for (final n in s.notes) Padding(padding: const EdgeInsets.only(top: 6), child: Text(n, style: const TextStyle(fontSize: 11.5, color: muted, height: 1.5))),
                   ]),
+                ),
+              if (r.draw.hasFrame)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), foregroundColor: petrol, side: const BorderSide(color: Color(0xFFB9C9C5))),
+                    onPressed: () => _exportDxf(context, r.draw),
+                    icon: const Icon(Icons.download),
+                    label: const Text('تصدير مسقط DXF لبرامج الرسم'),
+                  ),
                 ),
               if (r.draw.hasFrame) DrawingsSection(d: r.draw),
               const Footer(),

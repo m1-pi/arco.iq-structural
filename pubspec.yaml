@@ -1,7 +1,7 @@
 name: arco_q
 description: ARCO.Q - للعمارة والبناء
 publish_to: "none"
-version: 0.3.0+3
+version: 0.5.0+5
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
